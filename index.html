@@ -1,0 +1,886 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Чёрная дыра — метрика Шварцшильда</title>
+<style>
+  *{margin:0;padding:0;box-sizing:border-box}
+  html,body{width:100%;height:100%;overflow:hidden;background:#000;
+    font-family:"Segoe UI",system-ui,-apple-system,Roboto,sans-serif;
+    -webkit-font-smoothing:antialiased}
+  #gl{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}
+  #gl.dragging{cursor:grabbing}
+
+  /* ── UI панель ─────────────────────────────────────── */
+  #panel{position:fixed;top:14px;right:14px;width:250px;z-index:10;
+    background:rgba(10,12,18,.62);backdrop-filter:blur(14px) saturate(140%);
+    -webkit-backdrop-filter:blur(14px) saturate(140%);
+    border:1px solid rgba(140,170,220,.16);border-radius:12px;
+    padding:13px 14px 11px;color:#c8d4e6;font-size:11.5px;
+    box-shadow:0 8px 34px rgba(0,0,0,.55);
+    transition:opacity .25s,transform .25s;user-select:none}
+  #panel.hidden{opacity:0;transform:translateY(-8px) scale(.97);pointer-events:none}
+  #panel h1{font-size:12px;font-weight:600;letter-spacing:.06em;color:#eaf2ff;
+    text-transform:uppercase;margin-bottom:2px}
+  #panel .sub{font-size:10px;color:#7d8ba4;margin-bottom:11px;letter-spacing:.02em}
+  .row{margin-bottom:9px}
+  .row label{display:flex;justify-content:space-between;align-items:baseline;
+    margin-bottom:4px;color:#93a3bd;font-size:10.5px;letter-spacing:.02em}
+  .row label b{color:#dce8fa;font-weight:500;font-variant-numeric:tabular-nums}
+  input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:3px;
+    background:rgba(120,150,200,.22);border-radius:3px;outline:none;cursor:pointer}
+  input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:12px;height:12px;
+    border-radius:50%;background:#8ab4ff;border:0;cursor:pointer;
+    box-shadow:0 0 7px rgba(120,170,255,.6);transition:transform .12s}
+  input[type=range]::-webkit-slider-thumb:hover{transform:scale(1.25)}
+  input[type=range]::-moz-range-thumb{width:12px;height:12px;border-radius:50%;
+    background:#8ab4ff;border:0;cursor:pointer;box-shadow:0 0 7px rgba(120,170,255,.6)}
+  input[type=range]::-moz-range-track{height:3px;background:rgba(120,150,200,.22);border-radius:3px}
+  .chk{display:flex;align-items:center;gap:7px;margin-bottom:9px;cursor:pointer;
+    color:#93a3bd;font-size:10.5px}
+  .chk input{width:13px;height:13px;accent-color:#8ab4ff;cursor:pointer}
+  select{width:100%;background:rgba(20,26,38,.9);color:#dce8fa;border:1px solid rgba(140,170,220,.2);
+    border-radius:6px;padding:4px 6px;font-size:11px;cursor:pointer;outline:none;font-family:inherit}
+  select:focus{border-color:rgba(140,180,255,.5)}
+  .btns{display:flex;gap:7px;margin-top:11px}
+  button{flex:1;background:rgba(120,160,230,.14);color:#cfe0ff;border:1px solid rgba(140,170,220,.24);
+    border-radius:7px;padding:6px 0;font-size:11px;cursor:pointer;font-family:inherit;
+    letter-spacing:.03em;transition:background .15s,border-color .15s}
+  button:hover{background:rgba(120,160,230,.28);border-color:rgba(150,190,255,.45)}
+  button:active{transform:translateY(1px)}
+  .sep{height:1px;background:rgba(140,170,220,.12);margin:11px 0 10px}
+  #fps{font-variant-numeric:tabular-nums;color:#6f7f99;font-size:10px;display:flex;
+    justify-content:space-between;margin-top:9px}
+  #fps b{color:#9fe0a8;font-weight:600}
+  #hint{position:fixed;left:14px;bottom:13px;z-index:10;color:rgba(160,180,210,.42);
+    font-size:10.5px;letter-spacing:.02em;pointer-events:none;text-shadow:0 1px 6px #000;
+    transition:opacity .4s}
+  #err{position:fixed;inset:0;display:none;place-items:center;z-index:99;background:#06070b;
+    color:#ff9a9a;font-size:13px;text-align:center;padding:30px;line-height:1.7;font-family:monospace}
+  @media(max-width:620px){#panel{width:calc(100% - 24px);right:12px;top:12px;font-size:11px}
+    #hint{font-size:10px}}
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<div id="err"></div>
+
+<div id="panel">
+  <h1>Чёрная дыра</h1>
+  <div class="sub">метрика Шварцшильда · WebGL2</div>
+
+  <div class="row">
+    <label>Качество</label>
+    <select id="q">
+      <option value="low">Low — 180 шагов</option>
+      <option value="med" selected>Med — 300 шагов</option>
+      <option value="high">High — 460 шагов</option>
+    </select>
+  </div>
+
+  <div class="sep"></div>
+
+  <div class="row">
+    <label>Радиус Шварцшильда rs <b id="v_rs">1.00</b></label>
+    <input type="range" id="rs" min="0.4" max="2.5" step="0.01" value="1.0">
+  </div>
+  <div class="row">
+    <label>Наклон камеры <b id="v_tilt">12°</b></label>
+    <input type="range" id="tilt" min="-80" max="85" step="1" value="12">
+  </div>
+  <div class="row">
+    <label>Скорость диска <b id="v_spd">1.00</b></label>
+    <input type="range" id="spd" min="0" max="3" step="0.01" value="1.0">
+  </div>
+  <div class="row">
+    <label>Внутр. край диска <b id="v_ri">2.60</b></label>
+    <input type="range" id="ri" min="1.6" max="6" step="0.05" value="2.6">
+  </div>
+  <div class="row">
+    <label>Температура (внутр.) <b id="v_t">9000 K</b></label>
+    <input type="range" id="t0" min="3000" max="20000" step="100" value="10000">
+  </div>
+
+  <div class="sep"></div>
+
+  <label class="chk"><input type="checkbox" id="bloom" checked> Bloom (посвечение)</label>
+  <div class="row">
+    <label>Сила bloom <b id="v_bl">0.55</b></label>
+    <input type="range" id="bls" min="0" max="2" step="0.01" value="0.55">
+  </div>
+  <div class="row">
+    <label>Экспозиция <b id="v_exp">1.15</b></label>
+    <input type="range" id="exp" min="0.2" max="3" step="0.01" value="1.15">
+  </div>
+  <div class="row">
+    <label>Доплер / релятивист. <b id="v_dop">1.00</b></label>
+    <input type="range" id="dop" min="0" max="1.5" step="0.01" value="1.0">
+  </div>
+
+  <div class="btns">
+    <button id="reset">Reset</button>
+    <button id="hide">Скрыть (H)</button>
+  </div>
+
+  <div id="fps"><span>FPS</span><span><b id="fpsv">—</b> · <span id="res">—</span></span></div>
+</div>
+
+<div id="hint">ЛКМ — вращение · колесо — зум · H — скрыть панель</div>
+
+<!-- ═══════════ ВЕРТИНАЛЬНЫЙ ШЕЙДЕР: полноэкранный треугольник ═══════════ -->
+<script id="vs" type="x-shader/x-vertex">#version 300 es
+void main(){
+  // Треугольник, покрывающий экран (без вершинного буфера):
+  vec2 p = vec2(float((gl_VertexID & 1) << 2) - 1.0,
+               float((gl_VertexID & 2) << 1) - 1.0);
+  gl_Position = vec4(p, 0.0, 1.0);
+}
+</script>
+
+<!-- ═══════════ ГЛАВНЫЙ ШЕЙДЕР: ТРЕССИРОВКА ГЕОДЕЗИЧЕСКИХ (ШВАРЦШИЛЬД) ═══════════ -->
+<script id="fsScene" type="x-shader/x-fragment">#version 300 es
+precision highp float;
+precision highp int;
+
+out vec4 fragColor;
+
+uniform vec2  uRes;       // размер буфера (px)
+uniform float uTime;      // время, сек
+uniform vec3  uCamPos;    // позиция камеры (в единицах rs)
+uniform vec3  uCamRight, uCamUp, uCamFwd; // базис камеры
+uniform float uFov;       // tan(halfFovV)
+uniform float uRS;        // радиус Шварцшильда rs = 2GM/c^2 (обычно 1.0)
+uniform int   uSteps;     // число шагов интегрирования (качество)
+uniform float uDiskIn;    // внутренний радиус диска (rs)
+uniform float uDiskOut;   // внешний радиус диска (rs)
+uniform float uDiskSpin;  // множитель скорости вращения диска
+uniform float uT0;        // температура внутреннего края, K
+uniform float uBeaming;   // сила доплер-биминга
+uniform float uExposure;  // экспозиция (до тонмаппинга)
+uniform float uEscapeR;   // радиус «бесконечности» для отстрела луча
+
+// ─────────────────────────────────────────────────────────────────────────
+//  ГЕОДЕЗИКИ.  Для фотона в метрике Шварцшильда траектория в плоскости
+//  (r,φ) удовлетворяет ТОЧНОМУ уравнению
+//        d²u/dφ² + u = 1.5 · rs · u² ,      u = 1/r
+//  где u — обратный радиус.  Член «+u» — ньютоновский, а 1.5·rs·u² —
+//  общая теория относительности (он и даёт отгиб лучей, тень ЧД и
+//  фотонное кольцо).  Интегрируем методом Рунге–Кутты 4-го порядка.
+// ─────────────────────────────────────────────────────────────────────────
+vec2 deriv(float u, float w){          // y=(u,w); y'=(u',w')
+  return vec2(w, 1.5*uRS*u*u - u);
+}
+void rk4(float u, float w, float h, out float un, out float wn){
+  vec2 k1 = deriv(u, w);
+  vec2 k2 = deriv(u + 0.5*h*k1.x, w + 0.5*h*k1.y);
+  vec2 k3 = deriv(u + 0.5*h*k2.x, w + 0.5*h*k2.y);
+  vec2 k4 = deriv(u + h*k3.x,     w + h*k3.y);
+  un = u + h/6.0*(k1.x + 2.0*k2.x + 2.0*k3.x + k4.x);
+  wn = w + h/6.0*(k1.y + 2.0*k2.y + 2.0*k3.y + k4.y);
+}
+// Точка траектории: в базисе (e1,e2) орбитальной плоскости, u=1/r
+vec3 orbitPos(float u, float phi, vec3 e1, vec3 e2){
+  return (1.0/u)*(cos(phi)*e1 + sin(phi)*e2);
+}
+
+// Первый интеграл уравнения геодезической ( сохраняется вдоль траектории ):
+//      K = w² + u² − rs·u³ = 1/b² ,   b — прицельный параметр луча
+// (у фотона полная «энергия» E² = L²/b² = L²K, отсюда и 1/b²)
+float bOf(float w, float u){
+  return sqrt(max(w*w + u*u - uRS*u*u*u, 1e-9));
+}
+
+// НАПРАВЛЕНИЕ УЛЁТА НА БЕСКОНЕЧНОСТЬ (точное, без численного экстраполирования).
+// Для луча с MONOTONNO РАСТУЩИМ u (w<0, т.е. луч удаляется) в конусах
+// (u,w) = (0,±1/b) и (u,w) = (∓1/r, 0) обе ветви асимптоты ОДНОЙ И ТОЙ ЖЕ
+// ПРЯМОЙ:  ĉ = sa·r̂ + cb·t̂,  cb = b/r,  sa = sqrt(1−cb²).
+// Вывод: при u→0 имеем t̂→−t̂(φ∞) и r̂→+r̂(φ∞); r̂(φ∞)·ĉ = cb, r̂(φ∞)×ĉ = ±sa ⇒ ĉ не зависит от знака.
+// Знак sa задаётся направлением вращения (φ растёт при w<0 ⇒ «плюс»).
+// Если луч не успел покинуть сферу escapes, но всё ещё удаляется —
+// берём ту же формулу: для любого r > b результат корректен.
+vec3 asymptotic(float w, float u, float phi, vec3 e1, vec3 e2){
+  float b = bOf(w,u);
+  float cb = clamp(b/(1.0/u), 0.0, 1.0);
+  float sa = sqrt(max(1.0 - cb*cb, 0.0));
+  vec3 rh = cos(phi)*e1 + sin(phi)*e2;
+  vec3 rt = -sin(phi)*e1 + cos(phi)*e2;
+  return normalize(sa*rh + cb*rt);
+}
+
+// ─────────────────────── ЗВЁЗДНОЕ НЕБО (equirect, hash) ───────────────────
+float hash21(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }
+vec3 starField(vec3 dir){
+  // Направление на бесконечности -> «сферические» координаты -> UV карты
+  vec2 uv = vec2(atan(dir.z,dir.x)/6.2831853 + 0.5,
+                 acos(clamp(dir.y,-1.0,1.0))/3.1415926);
+  uv.x *= 2.0;                              // плотность по долготе
+  vec3 col = vec3(0.0);
+  for(int o=0;o<3;o++){
+    float sc = 380.0 + float(o)*560.0;
+    vec2 g = floor(uv*sc), f = fract(uv*sc);
+    vec2 c = vec2(hash21(g+float(o)*17.1), hash21(g+float(o)*29.7+5.3));
+    float on  = step(0.976 - 0.006*float(o), hash21(g*1.7+float(o)*3.1));
+    float bri = pow(hash21(g+float(o)*7.7), 7.0);
+    float s = on*bri*smoothstep(0.075,0.0,length(f-c));
+    vec3 tint = mix(vec3(1.0,0.82,0.66), vec3(0.70,0.84,1.0), hash21(g*0.5+float(o)*11.0));
+    col += s*tint*(0.55 + 1.9*bri);
+  }
+  float neb = 0.5+0.5*sin(uv.x*3.1+1.7)*sin(uv.y*5.3);   // слабая туманность
+  col += vec3(0.018,0.021,0.033)*neb;
+  return col;
+}
+
+// ───────────────────────── ЦВЕТ ЧЁРНОГО ТЕЛА ─────────────────────────────
+vec3 blackbody(float T){
+  // Кривая Планка в трёх спектральных полосах (440/550/650 нм), нормированная по максимуму.
+  // T в Кельвинах; 1000K → тёмно-оранжевый, 3000K → оранжево-красный, 10000K → бело-голубой.
+  T = clamp(T, 900.0, 45000.0);
+  float x1 = 1.4388e7/(440.0*T), x2 = 1.4388e7/(550.0*T), x3 = 1.4388e7/(650.0*T);
+  float e1 = exp(clamp(x1,0.0,60.0)) - 1.0, e2 = exp(clamp(x2,0.0,60.0)) - 1.0, e3 = exp(clamp(x3,0.0,60.0)) - 1.0;
+  vec3 s = vec3(1.0/(8.5184e7*e1),          // λ⁻⁵ для 440 нм
+                1.0/(1.6638e8*e2),          // λ⁻⁵ для 550 нм
+                1.0/(2.7463e8*e3));         // λ⁻⁵ для 650 нм
+  return s / max(max(s.r, s.g), s.b);
+}
+
+// ───────────────────── ШУМ ПЛОТНОСТИ ДИСКА (FBM) ─────────────────────────
+float pnoise(vec2 p){
+  vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
+  return mix(mix(hash21(i),hash21(i+vec2(1,0)),f.x),
+             mix(hash21(i+vec2(0,1)),hash21(i+vec2(1,1)),f.x),f.y);
+}
+float fbm(vec2 p){
+  float v=0.0,a=0.5; mat2 R=mat2(0.80,0.60,-0.60,0.80);
+  for(int i=0;i<5;i++){ v+=a*pnoise(p); p=R*p*2.02+11.7; a*=0.5; }
+  return v;
+}
+
+// ───────────────────────────── АККРЕЦИОННЫЙ ДИСК ──────────────────────────
+// Возвращает (эмиссия rgb, альфа поглощения) в точке пересечения луча с плоскостью y=0
+vec4 diskEmission(vec3 P, vec3 travel){      // rgb — эмиссия, a — альфа поглощения
+  float r = length(P.xz);
+  float rin = uDiskIn*uRS, rout = uDiskOut*uRS;
+  if(r <= rin*1.001 || r >= rout*0.999) return vec4(0.0);
+  float rn = clamp((r-rin)/(rout-rin), 0.0, 1.0);
+
+  // ── Кеплеровское дифференциальное вращение: ω = sqrt(GM/r³),  GM = rs/2
+  float om = uDiskSpin*sqrt(0.5*uRS)/pow(r, 1.5);
+  float spiral = atan(P.z, P.x) + om*uTime + 1.9*log(r);   // закрученные рукава
+
+  // ── Плотность: FBM в (со-вращающихся) координатах ⇒ узор вращается вместе с потоком
+  vec2 sp = vec2(cos(spiral), sin(spiral))*(1.15 + r*0.70);
+  float n  = fbm(sp*1.25)*0.62 + fbm(sp*2.8 + 19.3)*0.26 + fbm(sp*5.5 + 7.1)*0.12;
+  float dens = smoothstep(0.30, 0.92, n);                 // мягкая маска ⇒ не «полоски»
+  dens *= 0.62 + 0.38*fbm(sp*0.45 + 3.7);                 // крупные сгустки
+
+  // ── Радиальный профиль: плавно гаснет к внешнему краю (как у «Интерсталлара»)
+  float prof = pow(rin/r, 1.7)*(1.0 - 0.45*sqrt(rin/r));
+  prof *= smoothstep(0.0, 0.05, rn)*(1.0 - smoothstep(0.72, 1.0, rn));
+
+  // ── Температура Шаккура–Суньяева: T ∝ r^(-3/4); на внутреннем краю uT0 (≈10000K)
+  float T = uT0*pow(rin/r, 0.75);
+
+  // ── СКЛАДНОСТЬ ДОПЛЕРОВСКОГО СДВИГА
+  // Скорость материала направлена касательно: v ⊥ r в плоскости, ω ŷ × r
+  vec3 vdir = normalize(vec3(P.z, 0.0, -P.x));
+  float beta = sqrt(0.5*uRS/r);                           // |v|/c  (в единицах rs)
+  // travel — направление ПОЛЁТА фотона; от точки диска к наблюдателю луч летит
+  // тем же направлением ⇒ mu > 0, когда материал ДВИЖЕТСЯ К НАМ (синий сдвиг)
+  float mu = dot(vdir, travel);
+  float gam = 1.0/sqrt(max(1.0 - beta*beta, 0.05));
+  float gDop  = 1.0/(gam*(1.0 - uBeaming*beta*mu));       // SPECIAL RELATIVISTIC doppler
+  float gGrav = sqrt(max(1.0 - uRS/r, 0.02));             // ГРАВИТАЦИОННОЕ КРАСНОЕ СМЕЩЕНИЕ
+  float g = gDop*gGrav;                                   // суммарный сдвиг частот ν_набл/ν_исх
+
+  vec3 col = blackbody(T*clamp(g, 0.45, 1.9));            // цвет: умеренный сдвиг частот
+  float beam = pow(clamp(g, 0.25, 3.0), 2.4);             // биминг: I ∝ g^(3+α), α≈0
+  float emis = dens*prof*(0.40 + 2.5*beam);               // слабая свеча + сильный доплер-буст
+  float alpha = clamp(dens*prof*1.7, 0.0, 0.88);
+  return vec4(col*emis*2.5, alpha);              // vec4(vec3, float) — НЕ vec2(vec3,float)
+}
+
+// ──────────────────────────────── main ────────────────────────────────────
+void main(){
+  vec2 frag = gl_FragCoord.xy;
+  // Аспект-корректные координаты: y в [-1,1], x пропорционально ширине
+  vec2 sc = (2.0*frag - uRes)/uRes.y;
+  vec3 rd = normalize(uCamFwd + uFov*(sc.x*uCamRight + sc.y*uCamUp));
+
+  vec3 C = uCamPos;
+  float R = length(C);
+  vec3 e1 = C/R;                              // радиальное направление
+  vec3 tv = rd - e1*dot(rd,e1);               // тангенциальная часть луча
+  float tl = length(tv);
+  vec3 col = vec3(0.0);
+  float trans = 1.0;                          // прозрачность луча
+  bool escaped = false;
+  bool captured = false;                      // луч пал за горизонт (тень!)
+  vec3 escDir = vec3(0.0,1.0,0.0);
+  float minR = R;
+
+  // вырожденный случай: луч вдоль радиуса (линза вырождается)
+  if(tl < 1e-5){
+    col = (dot(rd,e1) > 0.0) ? starField(rd) : vec3(0.0);
+    fragColor = vec4(col, 1.0);
+    return;
+  }
+  vec3 e2 = tv/tl;
+
+  // Начальные условия геодезической:
+  float u  = 1.0/R;
+  float w  = -dot(rd,e1)*u/tl;                 // du/dφ из условия dP/dφ ∝ rd
+  float phi = 0.0;
+  float yPrev = C.y;
+
+  for(int i=0; i<uSteps; i++){
+    // ── АДАПТИВНЫЙ ШАГ по длине дуги (а не по φ!)
+    //    ds² = dr² + r²dφ²,  при r=1/u, dr=-du/u², dφ=h  ⇒
+    //    ds = h·sqrt(w² + u²)/u²   ⇒   h = ds·u²/sqrt(w²+u²)
+    //    у горизонта и фотонной сферы шаг мелкий (сильное искривлении),
+    //    вдали — крупный (траектория почти прямая).
+    float r = 1.0/u;
+    float sLen = sqrt(max(w*w + u*u, 1e-12));
+    float ds   = min(0.062*r + 0.018, 0.35);
+    float h    = clamp(ds*u*u/sLen, 1e-6, 0.12);
+    float un, wn;
+    rk4(u, w, h, un, wn);
+    if(un <= 1e-7) break;                       // r → ∞
+    float rn2 = 1.0/un;
+    float phiN = phi + h;
+    minR = min(minR, rn2);
+
+    vec3 Pn = orbitPos(un, phiN, e1, e2);
+    float yN = Pn.y;
+
+    // ── Пересечение плоскостью диска y=0 ⇒ линейная интерполяция по y
+    if(yPrev*yN < 0.0){
+      float t = yPrev/(yPrev - yN);
+      float ui = u + t*(un - u);
+      float ph = phi + t*h;
+      vec3 Pi = orbitPos(ui, ph, e1, e2);
+      vec3 rh = cos(ph)*e1 + sin(ph)*e2;
+      vec3 rt = -sin(ph)*e1 + cos(ph)*e2;
+      float drdphi = -w/(u*u);                  // dr/dφ
+      vec3 travel = normalize(drdphi*rh + rn2*rt);   // направление полёта фотона
+      vec4 em = diskEmission(Pi, travel);
+      col += trans*em.rgb;                   // аккумулирование по ходу луча
+      trans *= (1.0 - em.a);                 // альфа-блендинг (фронтальное поглощение)
+      if(trans < 0.005) break;
+    }
+    u = un; w = wn; phi = phiN; yPrev = yN;
+
+    if(rn2 <= uRS){ captured = true; break; }   // ГОРИЗОНТ СОБЫТИЙ: луч поглощён
+    // ── Отстрел на бесконечность. Точная формула асимптоты:
+    //    сохраняющаяся величина K = w² + u² - rs·u³ = 1/b²  (b — прицельный параметр)
+    //    Асимптота луча — прямая на расстоянии b от центра, поэтому
+    //    её направление ĉ = sa·r̂ + cb·t̂,  cb = b/r,  sa = sqrt(1-cb²).
+    //    (для луча с растущим φ знак «плюс» — см. вывод в комментарии)
+    if(wn < 0.0 && rn2 > uEscapeR && rn2 > bOf(wn,un)*1.05){
+      escDir = asymptotic(wn, un, phi, e1, e2);
+      escaped = true;
+      break;
+    }
+  }
+
+  // Если шагов не хватило (луч ещё «в пути») — всё равно достраиваем асимптоту,
+  // чтобы не терять звёзды/диск на медленных траекториях.
+  if(!escaped && !captured && w < 0.0){
+    escDir = asymptotic(w, u, phi, e1, e2);
+    escaped = true;
+  }
+
+  if(escaped) col += trans*starField(escDir);   // линзированное звёздное небо
+
+  // ── ФОТОННОЕ КОЛЬЦО: лучи, прошедшие рядом с r = 1.5·rs, многократно обходят ЧД.
+  //    Кольцо тоньше горизонта (ширина 0.055·rs), почти белое с тёплым оттенком.
+  float rr = max(minR, 0.001);
+  float ring = exp(-pow((rr - 1.5*uRS)/(0.055*uRS), 2.0));
+  col += vec3(1.0, 0.95, 0.86)*ring*2.0*trans;
+  // Холодное гало вокруг кольца — ТОЛЬКО СНАРУЖИ горизонта (внутри тень обязана быть чёрной)
+  float halo = exp(-pow((rr - 1.5*uRS)/(0.34*uRS), 2.0))*smoothstep(uRS, 1.16*uRS, rr);
+  col += vec3(0.42, 0.60, 1.0)*halo*0.12*trans;
+
+  fragColor = vec4(max(col, vec3(0.0)), 1.0);
+}
+</script>
+
+<!-- ═══════════ BRIGHT PASS: порог ~0.8 для bloom ═══════════ -->
+<script id="fsBright" type="x-shader/x-fragment">#version 300 es
+precision highp float;
+uniform sampler2D uTex;
+uniform float uThreshold;
+in vec2 vUV;
+out vec4 fragColor;
+void main(){
+  vec3 c = texture(uTex, vUV).rgb;
+  float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+  // мягкий knee, чтобы bloom не «щёлкал» на границе порога
+  float k = smoothstep(uThreshold*0.65, uThreshold*1.35, l);
+  fragColor = vec4(c*k, 1.0);
+}
+</script>
+
+<!-- ═══════════ BLUR: разделимый гаусс (H/V), 9 отсчётов ═══════════ -->
+<script id="fsBlur" type="x-shader/x-fragment">#version 300 es
+precision highp float;
+uniform sampler2D uTex;
+uniform vec2 uDir;       // (1/w, 0) или (0, 1/h)
+uniform float uRadius;
+in vec2 vUV;
+out vec4 fragColor;
+void main(){
+  // веса гауссова ядра σ≈2
+  const float w0=0.227027, w1=0.1945946, w2=0.1216216, w3=0.0540193, w4=0.0162162;
+  vec3 s = texture(uTex, vUV).rgb*w0;
+  vec2 o1 = uDir*1.3846153846*uRadius;
+  vec2 o2 = uDir*3.2307692308*uRadius;
+  s += (texture(uTex, vUV+o1).rgb + texture(uTex, vUV-o1).rgb)*w1;
+  s += (texture(uTex, vUV+o2).rgb + texture(uTex, vUV-o2).rgb)*w2;
+  vec2 o3 = uDir*5.0*uRadius;
+  s += (texture(uTex, vUV+o3).rgb + texture(uTex, vUV-o3).rgb)*w3;
+  vec2 o4 = uDir*6.9230769231*uRadius;
+  s += (texture(uTex, vUV+o4).rgb + texture(uTex, vUV-o4).rgb)*w4;
+  fragColor = vec4(s, 1.0);
+}
+</script>
+
+<!-- ═══════════ COMPOSITE: ACES tone mapping + bloom + зерно + виньетка ═══════════ -->
+<script id="fsComp" type="x-shader/x-fragment">#version 300 es
+precision highp float;
+uniform sampler2D uScene, uBloom;
+uniform vec2  uRes;
+uniform float uTime;
+uniform float uBloomStrength;
+uniform float uExposure;
+uniform float uGrain;
+in vec2 vUV;
+out vec4 fragColor;
+
+// ACES-подгонка (Narkowicz) — сжатие HDR в дисплейные цвета
+vec3 aces(vec3 x){
+  const float a=2.51, b=0.03, c=2.43, d=0.59, e=0.14;
+  return clamp((x*(a*x+b))/(x*(c*x+d)+e), 0.0, 1.0);
+}
+float hash21(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }
+
+void main(){
+  vec3 c = texture(uScene, vUV).rgb;
+  vec3 bl = texture(uBloom,  vUV).rgb;
+  c += bl*uBloomStrength;
+  c = aces(c*uExposure);                          // экспозиция + тонмаппинг (однократно!)
+  // виньетка
+  vec2 q = vUV - 0.5;
+  float vig = 1.0 - 0.55*pow(length(q*vec2(1.06,1.0)), 2.2);
+  c *= vig;
+  // плёночное зерно (слабое, в тенях заметнее)
+  float g = hash21(vUV*uRes + vec2(uTime*37.0, uTime*61.0)) - 0.5;
+  c += g*uGrain*(0.25 + 0.75*(1.0 - clamp(dot(c,vec3(0.333)),0.0,1.0)));
+  // лёгкая коррекция гаммы / отсечение шума
+  c = clamp(c, 0.0, 1.0);
+  fragColor = vec4(c, 1.0);
+}
+</script>
+
+<!-- ═══════════ ВЕРТИНАЛЬНЫЙ ШЕЙДЕР для пост-эффектов (нужен vUV) ═══════════ -->
+<script id="vsUV" type="x-shader/x-vertex">#version 300 es
+// «Большой треугольник» через gl_VertexID — без VBO/VAO/буфера вершин
+out vec2 vUV;
+void main(){
+  // вершины (0,0), (2,0), (0,2) в NDC покрывают весь экран одним треугольником
+  vec2 p = vec2(float((gl_VertexID & 1) << 2) - 1.0,
+               float((gl_VertexID & 2) << 1) - 1.0);
+  vUV = p*0.5 + 0.5;
+  gl_Position = vec4(p, 0.0, 1.0);
+}
+</script>
+
+<script>
+(function(){
+'use strict';
+
+/* ══════════════════════════════════════════════════════════════
+   ЧЁРНАЯ ДЫРА · метрика Шварцшильда · чистый WebGL2 (без зависимостей)
+   ──────────────────────────────────────────────────────────────
+   Рендер: 1 полноэкранный фрагментный шейдер трассирует геодезические
+   фотонов в плоскости «экран-камера» (метрика Шварцшильда), затем
+   пост-обработка: bright-pass → разделимый гаусс (H/V) → ACES + зерно.
+   ══════════════════════════════════════════════════════════════ */
+
+const $ = id => document.getElementById(id);
+const cv = $('gl'), errBox = $('err');
+function fail(msg, hint){
+  errBox.textContent = '';
+  const a = document.createElement('div'); a.textContent = msg; errBox.appendChild(a);
+  if(hint){ const b = document.createElement('div'); b.innerHTML = hint; errBox.appendChild(b); }
+  errBox.style.display = 'grid';
+}
+const clamp = (v,a,b) => v<a?a:(v>b?b:v);
+
+/* ── Пресеты качества: число шагов интегрирования + масштаб рендера ── */
+const QUAL = {
+  low : { steps:180, dprCap:1.25, blurR:1.00, passes:1 },
+  med : { steps:300, dprCap:1.50, blurR:1.35, passes:2 },
+  high: { steps:460, dprCap:1.50, blurR:1.80, passes:2 }
+};
+
+/* ── Значения по умолчанию (и для кнопки Reset) ── */
+const DEF = { rs:1.0, tilt:12, theta:0.62, dist:13.5, spin:1.0, ri:2.6,
+              t0:10000, dop:1.0, bloom:1, bls:0.55, exp:1.15, grain:0.035, q:'med' };
+const S = Object.assign({}, DEF);
+const FOV = 0.42;                       // tan(halfFovY) ≈ 45° по вертикали
+
+/* ── Состояние WebGL ── */
+let gl = null, HDR = false, W = 1, H = 1, BW = 1, BH = 1;
+const P = {};                            // программы: P.scene, P.bright, P.blur, P.comp
+const rt = { scene:null, bright:null, ping:null, pong:null };
+let blackTex = null;
+
+/* ── Создание/компиляция шейдеров ── */
+function compile(type, src, tag){
+  const s = gl.createShader(type);
+  gl.shaderSource(s, src);
+  gl.compileShader(s);
+  if(!gl.getShaderParameter(s, gl.COMPILE_STATUS)){
+    const log = gl.getShaderInfoLog(s) || '';
+    console.error('[' + tag + ']\n' + log);
+    fail('Ошибка компиляции шейдера «' + tag + '»:\n\n' + log);
+    throw new Error('shader ' + tag);
+  }
+  return s;
+}
+function program(vsId, fsId){
+  const p = gl.createProgram();
+  gl.attachShader(p, compile(gl.VERTEX_SHADER,   $(vsId).textContent, vsId));
+  gl.attachShader(p, compile(gl.FRAGMENT_SHADER, $(fsId).textContent, fsId));
+  gl.linkProgram(p);
+  if(!gl.getProgramParameter(p, gl.LINK_STATUS)){
+    const log = gl.getProgramInfoLog(p) || '';
+    console.error(log); fail('Ошибка линковки программы:\n\n' + log);
+    throw new Error('link');
+  }
+  p.u = {};                                // кэш локаций uniform
+  return p;
+}
+/* Локация кэшируется; null (шейдер оптимизировал uniform) молча пропускаем */
+function U(pr, name){
+  if(!(name in pr.u)) pr.u[name] = gl.getUniformLocation(pr, name);
+  return pr.u[name];
+}
+function u1f(pr,n,v){ const l=U(pr,n); if(l!==null) gl.uniform1f(l,v); }
+function ui(pr,n,v){ const l=U(pr,n); if(l!==null) gl.uniform1i(l,v); }
+function u2f(pr,n,x,y){ const l=U(pr,n); if(l!==null) gl.uniform2f(l,x,y); }
+function u3f(pr,n,x,y,z){ const l=U(pr,n); if(l!==null) gl.uniform3f(l,x,y,z); }
+function uTex(pr,n,t,unit){
+  const l = U(pr,n); if(l===null) return;
+  gl.activeTexture(gl.TEXTURE0 + unit);
+  gl.bindTexture(gl.TEXTURE_2D, t);
+  gl.uniform1i(l, unit);
+}
+
+/* ── Render-target (текстура + FBO) ── */
+function makeRT(w, h){
+  const t = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, t);
+  if(HDR){
+    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA16F,w,h,0,gl.RGBA,gl.HALF_FLOAT,null);
+  }else{
+    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,w,h,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
+  }
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  const f = gl.createFramebuffer();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, f);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
+  return { f:f, t:t, w:w, h:h };
+}
+function killRT(o){ if(o){ gl.deleteTexture(o.t); gl.deleteFramebuffer(o.f); } }
+
+/* ── Адаптивный размер канваса: devicePixelRatio зажат до 1.5 ── */
+function resize(){
+  const cap = QUAL[S.q].dprCap;
+  const dpr = Math.min(window.devicePixelRatio || 1, 1.5, cap);
+  const w = Math.max(2, Math.round(cv.clientWidth  * dpr));
+  const h = Math.max(2, Math.round(cv.clientHeight * dpr));
+  if(w === W && h === H && rt.scene) return;
+  W = w; H = h;
+  BW = Math.max(2, W >> 1); BH = Math.max(2, H >> 1);
+  cv.width = W; cv.height = H;
+  killRT(rt.scene); killRT(rt.bright); killRT(rt.ping); killRT(rt.pong);
+  rt.scene  = makeRT(W,  H);
+  rt.bright = makeRT(BW, BH);
+  rt.ping   = makeRT(BW, BH);
+  rt.pong   = makeRT(BW, BH);
+}
+
+/* ══════════════════════════ КАМЕРА ══════════════════════════
+   Сферические координаты вокруг ЧД: azimut = S.theta, высота = S.tilt°.
+   Базис строится ортонормально: fwd = −C/|C|,  right = norm(fwd × up_world),
+   up = right × fwd.  Именно этот базис уходит в шейдер (uCamPos/Right/Up/Fwd). */
+function camBasis(){
+  const el = S.tilt * Math.PI/180, az = S.theta, cp = Math.cos(el), R = Math.max(S.dist, 2.5);
+  const cx = R*cp*Math.sin(az), cy = R*Math.sin(el), cz = R*cp*Math.cos(az);
+
+  let fx = -cx/R, fy = -cy/R, fz = -cz/R;            // направление взгляда на ЧД
+  let rx = -fz, ry = 0, rz = fx;                     // fwd × (0,1,0)
+  const rl = Math.hypot(rx, rz) || 1;                // = cos(el); защита при el→±90°
+  rx /= rl; rz /= rl;
+  const ux = ry*fz - rz*fy, uy = rz*fx - rx*fz, uz = rx*fy - ry*fx;  // right × fwd
+
+  return { cx:cx, cy:cy, cz:cz, fx:fx, fy:fy, fz:fz, rx:rx, ry:ry, rz:rz,
+           ux:ux, uy:uy, uz:uz };
+}
+
+/* ══════════════════════════ КАДР ══════════════════════════ */
+let tStart = performance.now(), tPrev = tStart;
+let frames = 0, fpsT = tStart;
+
+function frame(now){
+  const t = (now - tStart) / 1000;
+
+  resize();
+  const cam = camBasis();
+  const steps = QUAL[S.q].steps;
+
+  /* ── 1. Сцена: геодезические фотоны ── */
+  gl.useProgram(P.scene);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, rt.scene.f);
+  gl.viewport(0, 0, W, H);
+  u2f(P.scene,'uRes', W, H);
+  u1f(P.scene,'uTime', t);
+  u3f(P.scene,'uCamPos', cam.cx, cam.cy, cam.cz);
+  u3f(P.scene,'uCamRight', cam.rx, cam.ry, cam.rz);
+  u3f(P.scene,'uCamUp',    cam.ux, cam.uy, cam.uz);
+  u3f(P.scene,'uCamFwd',   cam.fx, cam.fy, cam.fz);
+  u1f(P.scene,'uFov', FOV);
+  u1f(P.scene,'uRS', S.rs);
+  ui(P.scene,'uSteps', steps);
+  u1f(P.scene,'uDiskIn',  Math.max(S.ri, S.rs*1.02));
+  u1f(P.scene,'uDiskOut', Math.max(12.0*S.rs, S.ri*2.5));   // внешний край: ~12 rs
+  u1f(P.scene,'uDiskSpin', S.spin);
+  u1f(P.scene,'uT0', S.t0);
+  u1f(P.scene,'uBeaming', S.dop);
+  u1f(P.scene,'uExposure', S.exp);
+  // «бесконечность» — за диском, но достаточно далеко, чтобы отстрел корректен
+  u1f(P.scene,'uEscapeR', Math.max(24*S.rs, S.dist*1.06 + 4));
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+  /* ── 2. Пост-обработка ── */
+  let bloomTex = blackTex;
+  if(S.bloom){
+    /* bright-pass с порогом ~0.8 в полуразрешение */
+    gl.useProgram(P.bright);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, rt.bright.f);
+    gl.viewport(0, 0, BW, BH);
+    uTex(P.bright,'uTex', rt.scene.t, 0);
+    u2f(P.bright,'uRes', W, H);
+    u1f(P.bright,'uThresh', 0.8);
+    u1f(P.bright,'uKnee', 0.35);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+    /* разделимый гаусс: N проходов H+V, каждый — src -> ping -> pong */
+    const q = QUAL[S.q];
+    let src = rt.bright;
+    for(let i=0;i<q.passes;i++){
+      const rad = q.blurR * (i===0 ? 1.0 : 2.1);
+      // горизонтальный проход
+      gl.useProgram(P.blur);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, rt.ping.f);
+      gl.viewport(0, 0, BW, BH);
+      uTex(P.blur,'uTex', src.t, 0);
+      u1f(P.blur,'uRadius', rad);
+      u2f(P.blur,'uDir', 1.0/BW, 0.0);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      // вертикальный проход
+      gl.useProgram(P.blur);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, rt.pong.f);
+      gl.viewport(0, 0, BW, BH);
+      uTex(P.blur,'uTex', rt.ping.t, 0);
+      u1f(P.blur,'uRadius', rad);
+      u2f(P.blur,'uDir', 0.0, 1.0/BH);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      src = rt.pong;
+    }
+    bloomTex = src.t;
+  }
+  // если bloom выключен — композитит просто чёрную карту (вклад 0)
+
+  /* ── 3. Композит в экран: ACES + bloom + зерно + виньетка ── */
+  gl.useProgram(P.comp);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.viewport(0, 0, W, H);
+  uTex(P.comp,'uScene', rt.scene.t, 0);
+  uTex(P.comp,'uBloom', bloomTex, 1);
+  u2f(P.comp,'uRes', W, H);
+  u1f(P.comp,'uBloomStrength', S.bls);
+  u1f(P.comp,'uExposure', S.exp);
+  u1f(P.comp,'uGrain', S.grain);
+  u1f(P.comp,'uTime', t);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+  /* ── FPS ── */
+  frames++;
+  if(now - fpsT >= 500){
+    const fps = Math.round(frames*1000/(now - fpsT));
+    $('fpsv').textContent = fps;
+    $('res').textContent = W + '×' + H + 'px · ' + steps + ' шагов';
+    frames = 0; fpsT = now;
+  }
+  tPrev = now;
+  requestAnimationFrame(frame);
+}
+
+
+/* ═════════════════════════ УПРАВЛЕНИЕ КАМЕРОЙ ═════════════════════════ */
+const ptrs = new Map();
+let dragging = false, lastX = 0, lastY = 0, pinchD = 0;
+
+function pinchDist(){
+  const a = [...ptrs.values()];
+  return Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y);
+}
+cv.addEventListener('pointerdown', e=>{
+  cv.setPointerCapture(e.pointerId);
+  ptrs.set(e.pointerId, {x:e.clientX, y:e.clientY});
+  if(ptrs.size === 1){ dragging = true; lastX = e.clientX; lastY = e.clientY; }
+  else if(ptrs.size === 2){ dragging = false; pinchD = pinchDist(); }
+});
+cv.addEventListener('pointermove', e=>{
+  if(!ptrs.has(e.pointerId)) return;
+  ptrs.set(e.pointerId, {x:e.clientX, y:e.clientY});
+  if(ptrs.size >= 2){                                     // пинч-зум
+    const d = pinchDist();
+    if(pinchD > 0 && d > 0) S.dist = clamp(S.dist*(pinchD/d), 4.0, 60.0);
+    pinchD = d;
+  }else if(dragging){                                     // орбита: азимут + наклон
+    const dx = e.clientX - lastX, dy = e.clientY - lastY;
+    lastX = e.clientX; lastY = e.clientY;
+    S.theta += dx*0.0045;
+    S.tilt   = clamp(S.tilt - dy*0.25, -84, 84);          // инверсия Y: вверх = камера выше
+  }
+});
+function endPtr(e){
+  ptrs.delete(e.pointerId);
+  if(ptrs.size === 0) dragging = false;
+  else if(ptrs.size === 1){ const p = [...ptrs.values()][0]; lastX = p.x; lastY = p.y; dragging = true; }
+}
+cv.addEventListener('pointerup', endPtr);
+cv.addEventListener('pointercancel', endPtr);
+cv.addEventListener('wheel', e=>{
+  e.preventDefault();
+  S.dist = clamp(S.dist*Math.exp(e.deltaY*0.0011), 4.0, 60.0);
+  syncUI();
+}, {passive:false});
+
+/* ═════════════════════════ UI: слайдеры, качество, reset ═════════════════════════ */
+
+
+function syncUI(){
+  // синхронизируем И подписи, И сами элементы управления (важно после doReset)
+  $('rs').value = S.rs; $('tilt').value = S.tilt; $('spd').value = S.spin;
+  $('ri').value = S.ri; $('t0').value = S.t0; $('dop').value = S.dop;
+  $('bls').value = S.bls; $('exp').value = S.exp;
+  $('v_rs').textContent   = S.rs.toFixed(2);
+  $('v_tilt').textContent = Math.round(S.tilt) + '°';
+  $('v_spd').textContent  = S.spin.toFixed(2);
+  $('v_ri').textContent   = S.ri.toFixed(2);
+  $('v_t').textContent    = Math.round(S.t0) + ' K';
+  $('v_bl').textContent   = S.bls.toFixed(2);
+  $('v_exp').textContent  = S.exp.toFixed(2);
+  $('v_dop').textContent  = S.dop.toFixed(2);
+}
+function bindRange(id, key){
+  $(id).addEventListener('input', ()=>{ S[key] = parseFloat($(id).value); syncUI(); });
+}
+function setQ(v){ S.q = v; $('q').value = v; }
+function togglePanel(){
+  const p = $('panel'), h = $('hint');
+  const on = p.style.display !== 'none';
+  p.style.display = on ? 'none' : '';
+  h.style.display = on ? 'none' : '';
+}
+function doReset(){
+  Object.assign(S, DEF);
+  syncUI();
+  $('q').value = S.q;
+  $('bloom').checked = !!S.bloom;
+}
+
+/* ═════════════════════════ ИНИЦИАЛИЗАЦИЯ ═════════════════════════ */
+function init(){
+  try{
+    gl = cv.getContext('webgl2', {
+      antialias:false, alpha:false, depth:false, stencil:false,
+      premultipliedAlpha:false, powerPreference:'high-performance'
+    });
+  }catch(e){ /* gl остаётся null — обработаем ниже */ }
+
+  if(!gl){
+    fail('WebGL2 не доступен.\nОбновите браузер или включите аппаратное ускорение.',
+         'Требуется <b>WebGL 2.0</b>: float-буферы и шейдеры 300 es.');
+    return;
+  }
+
+  // HDR-буфер сцены: RGBA16F. EXT_color_buffer_float (или half_float) делает
+  // такой формат окрашиваемым; LINEAR-фильтрация half-float в WebGL2 — базовая.
+  const ext = gl.getExtension('EXT_color_buffer_float') ||
+              gl.getExtension('EXT_color_buffer_half_float');
+  HDR = !!ext;
+
+  // Чёрная карта-заглушка: при выключенном bloom вклад в композите равен нулю
+  blackTex = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, blackTex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE,
+                new Uint8Array([0,0,0,255]));
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+
+  P.scene  = program('vs', 'fsScene');
+  P.bright = program('vsUV', 'fsBright');
+  P.blur   = program('vsUV', 'fsBlur');
+  P.comp   = program('vsUV', 'fsComp');
+  if(!P.scene){
+    fail('Не удалось скомпилировать шейдеры.\nОтладочный лог — в консоли (F12).',
+         'Смотрите вкладку <b>Console</b>.');
+    return;
+  }
+
+  // ── контролы ──
+  bindRange('rs','rs'); bindRange('tilt','tilt'); bindRange('spd','spin');
+  bindRange('ri','ri'); bindRange('t0','t0');     bindRange('bls','bls');
+  bindRange('exp','exp'); bindRange('dop','dop');
+  $('bloom').addEventListener('change', ()=>{ S.bloom = $('bloom').checked ? 1 : 0; });
+  $('q').addEventListener('change', ()=>{ setQ($('q').value); });
+  $('reset').addEventListener('click', doReset);
+  $('hide').addEventListener('click', togglePanel);
+  syncUI();
+
+  window.addEventListener('keydown', e=>{
+    if(e.target && e.target.tagName === 'INPUT') return;
+    const k = e.key.toLowerCase();
+    if(k === 'h') togglePanel();
+    else if(k === 'r') doReset();
+    else if(k === '1') setQ('low');
+    else if(k === '2') setQ('med');
+    else if(k === '3') setQ('high');
+  });
+  window.addEventListener('resize', resize);
+  cv.addEventListener('webglcontextlost', e=>{
+    e.preventDefault();
+    fail('Контекст WebGL потерян.\nПерезагрузите страницу (F5).', 'Нажмите <b>F5</b>.');
+  });
+
+  resize();
+  tStart = performance.now(); tPrev = tStart; fpsT = tStart;
+  requestAnimationFrame(frame);
+}
+init();
+
+})();
+</script>
+</body>
+</html>
