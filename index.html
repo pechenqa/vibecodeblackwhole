@@ -58,8 +58,42 @@
     transition:opacity .4s}
   #err{position:fixed;inset:0;display:none;place-items:center;z-index:99;background:#06070b;
     color:#ff9a9a;font-size:13px;text-align:center;padding:30px;line-height:1.7;font-family:monospace}
-  @media(max-width:620px){#panel{width:calc(100% - 24px);right:12px;top:12px;font-size:11px}
-    #hint{font-size:10px}}
+  /* ── Ручка bottom-sheet (только мобил) и плавающая ⚙ ── */
+  #grab,#gear{display:none}
+
+  /* ══ МОБИЛ: панель = bottom-sheet (свёрнут), тач-таргеты ≥44px, шрифт ≥16px ══ */
+  @media(max-width:820px){
+    #panel{position:fixed;left:0;right:0;top:auto;bottom:0;width:100%;border-radius:16px 16px 0 0;
+      border-bottom:0;max-height:72vh;overflow-y:auto;-webkit-overflow-scrolling:touch;
+      padding:0 16px calc(14px + env(safe-area-inset-bottom));color:#c8d4e6;font-size:16px;
+      transform:translateY(calc(100% - 54px));transition:transform .28s cubic-bezier(.3,1,.3,1),opacity .25s}
+    #panel.open{transform:translateY(0)}
+    #panel.hidden{opacity:0;pointer-events:none;transform:translateY(100%)}
+    #panel h1{font-size:16px;margin-top:6px}
+    #panel .sub{font-size:13px;color:#7d8ba4}
+    .row{margin-bottom:14px}
+    .row label{font-size:16px;margin-bottom:2px}
+    input[type=range]{height:44px;background:transparent}     /* вся полоса = зона тача */
+    input[type=range]::-webkit-slider-runnable-track{height:4px;border-radius:3px;
+      background:rgba(120,150,200,.22)}
+    input[type=range]::-webkit-slider-thumb{width:28px;height:28px;margin-top:-12px}
+    input[type=range]::-moz-range-track{height:4px;border-radius:3px;background:rgba(120,150,200,.22)}
+    input[type=range]::-moz-range-thumb{width:28px;height:28px}
+    #fps{font-size:13px}
+    select{font-size:16px;padding:10px 8px;min-height:44px}
+    .chk{font-size:16px;min-height:44px}
+    .chk input{width:22px;height:22px}
+    button{min-height:44px;font-size:16px}
+    #grab{display:flex;align-items:center;justify-content:center;height:54px;flex:0 0 auto;
+      margin:0 -16px;cursor:pointer;position:sticky;top:0;background:inherit;touch-action:none}
+    #panel.dragging{transition:none}
+    #grab::before{content:"";width:44px;height:5px;border-radius:3px;background:rgba(160,185,225,.4)}
+    #gear{display:flex;position:fixed;top:calc(10px + env(safe-area-inset-top));right:10px;z-index:20;
+      width:46px;height:46px;flex:0 0 auto;padding:0;font-size:22px;line-height:1;border-radius:50%;
+      background:rgba(10,12,18,.62);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);
+      border:1px solid rgba(140,170,220,.25);align-items:center;justify-content:center}
+    #hint{font-size:12px;bottom:auto;top:20px;left:14px;right:64px;opacity:.6}
+  }
 </style>
 </head>
 <body>
@@ -67,6 +101,7 @@
 <div id="err"></div>
 
 <div id="panel">
+  <div id="grab" title="Панель"></div>
   <h1>Чёрная дыра</h1>
   <div class="sub">метрика Шварцшильда · WebGL2</div>
 
@@ -94,11 +129,11 @@
     <input type="range" id="spd" min="0" max="3" step="0.01" value="1.0">
   </div>
   <div class="row">
-    <label>Внутр. край диска <b id="v_ri">2.60</b></label>
-    <input type="range" id="ri" min="1.6" max="6" step="0.05" value="2.6">
+    <label>Внутр. край диска <b id="v_ri">3.00</b></label>
+    <input type="range" id="ri" min="1.6" max="6" step="0.05" value="3">
   </div>
   <div class="row">
-    <label>Температура (внутр.) <b id="v_t">9000 K</b></label>
+    <label>Температура (внутр.) <b id="v_t">10000 K</b></label>
     <input type="range" id="t0" min="3000" max="20000" step="100" value="10000">
   </div>
 
@@ -123,10 +158,11 @@
     <button id="hide">Скрыть (H)</button>
   </div>
 
-  <div id="fps"><span>FPS</span><span><b id="fpsv">—</b> · <span id="res">—</span></span></div>
+<div id="fps"><span>FPS</span><span><b id="fpsv">—</b> · <span id="res">—</span></span></div>
 </div>
 
-<div id="hint">ЛКМ — вращение · колесо — зум · H — скрыть панель</div>
+<button id="gear" aria-label="Панель управления">⚙</button>
+<div id="hint"></div>
 
 <!-- ═══════════ ВЕРТИНАЛЬНЫЙ ШЕЙДЕР: полноэкранный треугольник ═══════════ -->
 <script id="vs" type="x-shader/x-vertex">#version 300 es
@@ -294,7 +330,7 @@ vec4 diskEmission(vec3 P, vec3 travel){      // rgb — эмиссия, a — а
   float g = gDop*gGrav;                                   // суммарный сдвиг частот ν_набл/ν_исх
 
   vec3 col = blackbody(T*clamp(g, 0.45, 1.9));            // цвет: умеренный сдвиг частот
-  float beam = pow(clamp(g, 0.25, 3.0), 2.4);             // биминг: I ∝ g^(3+α), α≈0
+  float beam = pow(clamp(g, 0.25, 3.0), 4.0);             // релятивистский биминг: I ∝ g⁴ (бол. излучение)
   float emis = dens*prof*(0.40 + 2.5*beam);               // слабая свеча + сильный доплер-буст
   float alpha = clamp(dens*prof*1.7, 0.0, 0.88);
   return vec4(col*emis*2.5, alpha);              // vec4(vec3, float) — НЕ vec2(vec3,float)
@@ -317,7 +353,6 @@ void main(){
   bool escaped = false;
   bool captured = false;                      // луч пал за горизонт (тень!)
   vec3 escDir = vec3(0.0,1.0,0.0);
-  float minR = R;
 
   // вырожденный случай: луч вдоль радиуса (линза вырождается)
   if(tl < 1e-5){
@@ -330,6 +365,7 @@ void main(){
   // Начальные условия геодезической:
   float u  = 1.0/R;
   float w  = -dot(rd,e1)*u/tl;                 // du/dφ из условия dP/dφ ∝ rd
+  float b0 = 1.0/bOf(w, u);                    // прицельный параметр (точный инвариант K = w²+u²−rs·u³)
   float phi = 0.0;
   float yPrev = C.y;
 
@@ -348,7 +384,6 @@ void main(){
     if(un <= 1e-7) break;                       // r → ∞
     float rn2 = 1.0/un;
     float phiN = phi + h;
-    minR = min(minR, rn2);
 
     vec3 Pn = orbitPos(un, phiN, e1, e2);
     float yN = Pn.y;
@@ -392,14 +427,22 @@ void main(){
 
   if(escaped) col += trans*starField(escDir);   // линзированное звёздное небо
 
-  // ── ФОТОННОЕ КОЛЬЦО: лучи, прошедшие рядом с r = 1.5·rs, многократно обходят ЧД.
-  //    Кольцо тоньше горизонта (ширина 0.055·rs), почти белое с тёплым оттенком.
-  float rr = max(minR, 0.001);
-  float ring = exp(-pow((rr - 1.5*uRS)/(0.055*uRS), 2.0));
-  col += vec3(1.0, 0.95, 0.86)*ring*2.0*trans;
-  // Холодное гало вокруг кольца — ТОЛЬКО СНАРУЖИ горизонта (внутри тень обязана быть чёрной)
-  float halo = exp(-pow((rr - 1.5*uRS)/(0.34*uRS), 2.0))*smoothstep(uRS, 1.16*uRS, rr);
-  col += vec3(0.42, 0.60, 1.0)*halo*0.12*trans;
+  // ── ФОТОННОЕ КОЛЬЦО: строится по ПРИЦЕЛЬНОМУ ПАРАМЕТРУ b (точный инвариант,
+  //    гладкий по пикселю — не дрожит, как старая версия по дискретному minR).
+  //    Критичная кривая: b_crit = √(27/4)·rs ≈ 2.598·rs (фотонная сфера r = 1.5·rs);
+  //    лучи с b < b_crit пали за горизонт ⇒ внутри тень обязана быть чёрной.
+  //    Почти белое тёплое кольцо у самой границы тени + холодное гало снаружи.
+  float bCrit = 2.598076*uRS;
+  float outside = step(bCrit, b0);              // 1 только для не-поглощённых лучей
+  // Ширина сглаживается по экранному градиенту b0 (fwidth): на низких
+  // разрешениях кольцо не «дробиится» в пиксельные зубцы (алиасинг тонкой линии).
+  float grad = max(fwidth(b0), 1e-6);
+  float rw = max(0.060*uRS, 2.0*grad);
+  float ring = exp(-pow((b0 - bCrit)/rw, 2.0));
+  col += vec3(1.0, 0.95, 0.86)*ring*2.2*(0.060*uRS/rw)*outside*trans;
+  float hw = max(0.200*uRS, 3.0*grad);
+  float halo = exp(-pow((b0 - bCrit)/hw, 2.0))*outside;
+  col += vec3(0.42, 0.60, 1.0)*halo*0.12*(0.200*uRS/hw)*trans;
 
   fragColor = vec4(max(col, vec3(0.0)), 1.0);
 }
@@ -463,9 +506,31 @@ vec3 aces(vec3 x){
   return clamp((x*(a*x+b))/(x*(c*x+d)+e), 0.0, 1.0);
 }
 float hash21(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }
+float luma(vec3 c){ return dot(c, vec3(0.299, 0.587, 0.114)); }
+
+// FXAA (компактный, mattdesl): сглаживает ступеньки фотонного кольца
+// (тонкая яркая кромка при DPR 1.0 на мобильных — самый заметный алиасинг)
+vec3 fxaa(vec2 uv){
+  vec2 px = 1.0/uRes;
+  vec3 nw = texture(uScene, uv+px*vec2(-1,-1)).rgb, ne = texture(uScene, uv+px*vec2(1,-1)).rgb;
+  vec3 sw = texture(uScene, uv+px*vec2(-1, 1)).rgb, se = texture(uScene, uv+px*vec2(1, 1)).rgb;
+  vec3 m  = texture(uScene, uv).rgb;
+  float lnw=luma(nw), lne=luma(ne), lsw=luma(sw), lse=luma(se), lm=luma(m);
+  float lmin=min(lm,min(min(lnw,lne),min(lsw,lse)));
+  float lmax=max(lm,max(max(lnw,lne),max(lsw,lse)));
+  if(lmax-lmin < 0.045) return m;                       // ровный участок — не тратим выборки
+  vec2 dir = vec2(-((lnw+lne)-(lsw+lse)), ((lnw+lsw)-(lne+lse)));
+  float red = max((lnw+lne+lsw+lse)*0.25*0.0625, 0.0039);
+  float rcp = 1.0/(min(abs(dir.x),abs(dir.y)) + red);
+  dir = clamp(dir*rcp, -8.0, 8.0)*px;
+  vec3 a = 0.5*(texture(uScene, uv+dir*(1.0/3.0-0.5)).rgb + texture(uScene, uv+dir*(2.0/3.0-0.5)).rgb);
+  vec3 b = a*0.5 + 0.25*(texture(uScene, uv-dir*0.5).rgb + texture(uScene, uv+dir*0.5).rgb);
+  float lb = luma(b);
+  return (lb < lmin || lb > lmax) ? a : b;              // перелёт по яркости — откат к варианту A
+}
 
 void main(){
-  vec3 c = texture(uScene, vUV).rgb;
+  vec3 c = fxaa(vUV);
   vec3 bl = texture(uBloom,  vUV).rgb;
   c += bl*uBloomStrength;
   c = aces(c*uExposure);                          // экспозиция + тонмаппинг (однократно!)
@@ -525,13 +590,13 @@ const QUAL = {
 };
 
 /* ── Значения по умолчанию (и для кнопки Reset) ── */
-const DEF = { rs:1.0, tilt:12, theta:0.62, dist:13.5, spin:1.0, ri:2.6,
+const DEF = { rs:1.0, tilt:12, theta:0.62, dist:13.5, spin:1.0, ri:3.0,   // ISCO = 3 rs
               t0:10000, dop:1.0, bloom:1, bls:0.55, exp:1.15, grain:0.035, q:'med' };
 const S = Object.assign({}, DEF);
 const FOV = 0.42;                       // tan(halfFovY) ≈ 45° по вертикали
 
 /* ── Состояние WebGL ── */
-let gl = null, HDR = false, W = 1, H = 1, BW = 1, BH = 1;
+let gl = null, HDR = false, W = 1, H = 1, BW = 1, BH = 1, SW = 1, SH = 1;
 const P = {};                            // программы: P.scene, P.bright, P.blur, P.comp
 const rt = { scene:null, bright:null, ping:null, pong:null };
 let blackTex = null;
@@ -598,18 +663,21 @@ function makeRT(w, h){
 }
 function killRT(o){ if(o){ gl.deleteTexture(o.t); gl.deleteFramebuffer(o.f); } }
 
-/* ── Адаптивный размер канваса: devicePixelRatio зажат до 1.5 ── */
+/* ── Адаптивный размер: на мобиле DPR ≤ 1.0 и сцена в половинном разрешении ── */
+const MOBILE = matchMedia('(pointer:coarse)').matches || Math.min(innerWidth, innerHeight) <= 820;
 function resize(){
   const cap = QUAL[S.q].dprCap;
-  const dpr = Math.min(window.devicePixelRatio || 1, 1.5, cap);
+  const dpr = Math.min(window.devicePixelRatio || 1, MOBILE ? 1.0 : 1.5, cap);
   const w = Math.max(2, Math.round(cv.clientWidth  * dpr));
   const h = Math.max(2, Math.round(cv.clientHeight * dpr));
   if(w === W && h === H && rt.scene) return;
   W = w; H = h;
   BW = Math.max(2, W >> 1); BH = Math.max(2, H >> 1);
+  const SS = MOBILE ? 0.5 : 1.0;                       // сцена в 0.5×; композит тянет билинейно
+  SW = Math.max(2, Math.round(W*SS)); SH = Math.max(2, Math.round(H*SS));
   cv.width = W; cv.height = H;
   killRT(rt.scene); killRT(rt.bright); killRT(rt.ping); killRT(rt.pong);
-  rt.scene  = makeRT(W,  H);
+  rt.scene  = makeRT(SW, SH);
   rt.bright = makeRT(BW, BH);
   rt.ping   = makeRT(BW, BH);
   rt.pong   = makeRT(BW, BH);
@@ -634,11 +702,24 @@ function camBasis(){
 }
 
 /* ══════════════════════════ КАДР ══════════════════════════ */
-let tStart = performance.now(), tPrev = tStart;
+let tStart = performance.now(), tPrev = tStart, lastNow = tStart;
+let paused = false;                        // rAF замирает, пока вкладка скрыта
+let userQ = false;                         // пользователь сам менял качество
+let benchT0 = 0, benchF = 0;               // авто-бенчмарк первых 1.5 с
 let frames = 0, fpsT = tStart;
 
 function frame(now){
+  if(paused){ requestAnimationFrame(frame); return; }  // фоновая вкладка — не жжём GPU
+  const dt = Math.min(Math.max(now - lastNow, 1), 50)/1000;
+  lastNow = now;
   const t = (now - tStart) / 1000;
+  // ── Инерция перетаскивания: угловая скорость ещё тает после отпускания ──
+  if(!dragging && (vx !== 0 || vy !== 0)){
+    S.theta += vx*dt*60; S.tilt = clamp(S.tilt + vy*dt*60, -84, 84);
+    const k = Math.pow(0.055, dt);
+    vx *= k; vy *= k;
+    if(Math.abs(vx) < 1e-5 && Math.abs(vy) < 1e-5){ vx = 0; vy = 0; }
+  }
 
   resize();
   const cam = camBasis();
@@ -647,8 +728,8 @@ function frame(now){
   /* ── 1. Сцена: геодезические фотоны ── */
   gl.useProgram(P.scene);
   gl.bindFramebuffer(gl.FRAMEBUFFER, rt.scene.f);
-  gl.viewport(0, 0, W, H);
-  u2f(P.scene,'uRes', W, H);
+  gl.viewport(0, 0, SW, SH);
+  u2f(P.scene,'uRes', SW, SH);
   u1f(P.scene,'uTime', t);
   u3f(P.scene,'uCamPos', cam.cx, cam.cy, cam.cz);
   u3f(P.scene,'uCamRight', cam.rx, cam.ry, cam.rz);
@@ -676,8 +757,7 @@ function frame(now){
     gl.viewport(0, 0, BW, BH);
     uTex(P.bright,'uTex', rt.scene.t, 0);
     u2f(P.bright,'uRes', W, H);
-    u1f(P.bright,'uThresh', 0.8);
-    u1f(P.bright,'uKnee', 0.35);
+    u1f(P.bright,'uThreshold', 0.8);      // fix: имя uniform'а в fsBright — uThreshold
     gl.drawArrays(gl.TRIANGLES, 0, 3);
 
     /* разделимый гаусс: N проходов H+V, каждый — src -> ping -> pong */
@@ -720,6 +800,16 @@ function frame(now){
   u1f(P.comp,'uTime', t);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
 
+  /* ── Авто-качество: слабый старт (<28 fps) — Med автоматически сваливается в Low ── */
+  if(!userQ && S.q === 'med' && now - tStart > 2500){
+    if(!benchT0){ benchT0 = now; benchF = 0; }
+    benchF++;
+    if(now - benchT0 >= 1500){
+      if(benchF/(now - benchT0)*1000 < 28) setQ('low');
+      benchT0 = 1e15;
+    }
+  }
+
   /* ── FPS ── */
   frames++;
   if(now - fpsT >= 500){
@@ -735,7 +825,7 @@ function frame(now){
 
 /* ═════════════════════════ УПРАВЛЕНИЕ КАМЕРОЙ ═════════════════════════ */
 const ptrs = new Map();
-let dragging = false, lastX = 0, lastY = 0, pinchD = 0;
+let dragging = false, lastX = 0, lastY = 0, pinchD = 0, vx = 0, vy = 0;
 
 function pinchDist(){
   const a = [...ptrs.values()];
@@ -744,7 +834,7 @@ function pinchDist(){
 cv.addEventListener('pointerdown', e=>{
   cv.setPointerCapture(e.pointerId);
   ptrs.set(e.pointerId, {x:e.clientX, y:e.clientY});
-  if(ptrs.size === 1){ dragging = true; lastX = e.clientX; lastY = e.clientY; }
+  if(ptrs.size === 1){ dragging = true; vx = vy = 0; lastX = e.clientX; lastY = e.clientY; }
   else if(ptrs.size === 2){ dragging = false; pinchD = pinchDist(); }
 });
 cv.addEventListener('pointermove', e=>{
@@ -757,8 +847,9 @@ cv.addEventListener('pointermove', e=>{
   }else if(dragging){                                     // орбита: азимут + наклон
     const dx = e.clientX - lastX, dy = e.clientY - lastY;
     lastX = e.clientX; lastY = e.clientY;
-    S.theta += dx*0.0045;
-    S.tilt   = clamp(S.tilt - dy*0.25, -84, 84);          // инверсия Y: вверх = камера выше
+    vx = dx*0.0045; vy = -dy*0.25;                        // скорость жеста → инерция
+    S.theta += vx;
+    S.tilt   = clamp(S.tilt + vy, -84, 84);               // инверсия Y: вверх = камера выше
   }
 });
 function endPtr(e){
@@ -809,6 +900,10 @@ function doReset(){
 }
 
 /* ═════════════════════════ ИНИЦИАЛИЗАЦИЯ ═════════════════════════ */
+$('hint').textContent = MOBILE
+  ? '1 палец — вращение · 2 пальца — масштаб · ⚙ — панель'
+  : 'ЛКМ — вращение · колесо — зум · H — скрыть панель';
+
 function init(){
   try{
     gl = cv.getContext('webgl2', {
@@ -854,7 +949,40 @@ function init(){
   bindRange('ri','ri'); bindRange('t0','t0');     bindRange('bls','bls');
   bindRange('exp','exp'); bindRange('dop','dop');
   $('bloom').addEventListener('change', ()=>{ S.bloom = $('bloom').checked ? 1 : 0; });
-  $('q').addEventListener('change', ()=>{ setQ($('q').value); });
+  $('q').addEventListener('change', ()=>{ userQ = true; setQ($('q').value); });
+  // Ручка bottom-sheet: тап = toggle, свайп вниз = закрыть (pointer-события,
+  // инлайн-transform во время драга, transition отключён классом .dragging)
+  const grabEl = $('grab'), panelEl = $('panel');
+  let py0 = null, pdy = 0, pdStartOpen = false;
+  grabEl.addEventListener('pointerdown', e=>{
+    py0 = e.clientY; pdy = 0; pdStartOpen = panelEl.classList.contains('open');
+    panelEl.classList.add('dragging');
+    try{ grabEl.setPointerCapture(e.pointerId); }catch(_){}
+  });
+  grabEl.addEventListener('pointermove', e=>{
+    if(py0 === null) return;
+    pdy = Math.max(0, e.clientY - py0);
+    const H = panelEl.offsetHeight;
+    const base = pdStartOpen ? 0 : H - 54;
+    panelEl.style.transform = `translateY(${Math.min(H, base + pdy)}px)`;
+  });
+  grabEl.addEventListener('pointerup', e=>{
+    if(py0 === null) return;
+    panelEl.classList.remove('dragging');
+    panelEl.style.transform = '';
+    if(pdy > 70) panelEl.classList.remove('open');                  // свайп вниз — закрыть
+    else if(pdy < 8) panelEl.classList.toggle('open');              // тап — открыть/закрыть
+    py0 = null;
+  });
+  grabEl.addEventListener('pointercancel', ()=>{
+    panelEl.classList.remove('dragging'); panelEl.style.transform = ''; py0 = null;
+  });
+  $('gear').addEventListener('click', ()=>{
+    const p = $('panel');
+    if(p.style.display === 'none'){ p.style.display = ''; p.classList.remove('hidden'); }
+    else if(MOBILE){ p.classList.toggle('open'); }
+    else togglePanel();
+  });
   $('reset').addEventListener('click', doReset);
   $('hide').addEventListener('click', togglePanel);
   syncUI();
@@ -869,6 +997,11 @@ function init(){
     else if(k === '3') setQ('high');
   });
   window.addEventListener('resize', resize);
+  window.addEventListener('orientationchange', ()=>setTimeout(resize, 350));
+  document.addEventListener('visibilitychange', ()=>{
+    paused = document.hidden;
+    if(!paused){ lastNow = performance.now(); fpsT = performance.now(); frames = 0; }
+  });
   cv.addEventListener('webglcontextlost', e=>{
     e.preventDefault();
     fail('Контекст WebGL потерян.\nПерезагрузите страницу (F5).', 'Нажмите <b>F5</b>.');
